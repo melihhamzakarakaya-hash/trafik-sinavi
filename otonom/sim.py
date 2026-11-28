@@ -1,12 +1,18 @@
-"""CARLA bağlantısı, senkron mod, ego araç ve kamera yönetimi."""
+"""CARLA bağlantısı, senkron mod, ego araç, kameralar ve trafik yönetimi."""
 from __future__ import annotations
 
 import queue
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import carla
 import numpy as np
+
+# Veri çeşitliliği için kullanılan hava durumu ön ayarları
+WEATHER_PRESETS = [
+    "ClearNoon", "CloudyNoon", "WetNoon", "WetCloudyNoon", "MidRainyNoon",
+    "ClearSunset", "CloudySunset", "WetSunset", "SoftRainSunset", "ClearNight",
+]
 
 
 @dataclass
@@ -22,6 +28,9 @@ class SimConfig:
     cam_fov: int = 90
     seed: int | None = None
     npc_vehicles: int = 0            # trafiğe eklenecek NPC araç sayısı
+    npc_walkers: int = 0             # kaldırımda yürüyen yaya sayısı
+    # RGB'ye ek olarak aynı konuma takılacak kameralar, örn. ["instance_segmentation"]
+    extra_cameras: list[str] = field(default_factory=list)
 
 
 class CarlaSession:
@@ -30,7 +39,10 @@ class CarlaSession:
     def __init__(self, cfg: SimConfig):
         self.cfg = cfg
         self.actors: list[carla.Actor] = []
-        self._cam_queue: queue.Queue = queue.Queue()
+        self.walker_controllers: list[carla.Actor] = []
+        self.cameras: dict[str, carla.Sensor] = {}
+        self._queues: dict[str, queue.Queue] = {}
+        self.images: dict[str, carla.Image] = {}      # son tick'in ham görüntüleri
         self._orig_settings = None
         self.camera = None
 
@@ -41,7 +53,7 @@ class CarlaSession:
             random.seed(cfg.seed)
 
         self.client = carla.Client(cfg.host, cfg.port)
-        self.client.set_timeout(30.0)
+        self.client.set_timeout(60.0)
         self.world = self.client.get_world()
         if cfg.town and not self.world.get_map().name.endswith(cfg.town):
             print(f"[sim] {cfg.town} yükleniyor...")
@@ -61,9 +73,13 @@ class CarlaSession:
             self.tm.set_random_device_seed(cfg.seed)
 
         self.vehicle = self._spawn_ego()
-        self.camera = self._attach_camera()
+        self.camera = self._attach_camera("rgb")
+        for name in cfg.extra_cameras:
+            self._attach_camera(name)
         if cfg.npc_vehicles:
             self._spawn_npcs(cfg.npc_vehicles)
+        if cfg.npc_walkers:
+            self._spawn_walkers(cfg.npc_walkers)
 
         self.world.tick()
         print(f"[sim] Hazır: harita={self.map.name}, araç={self.vehicle.type_id}")
@@ -81,21 +97,26 @@ class CarlaSession:
                 return v
         raise RuntimeError("Ego araç için boş spawn noktası bulunamadı")
 
-    def _attach_camera(self) -> carla.Sensor:
-        bp = self.world.get_blueprint_library().find("sensor.camera.rgb")
+    def _attach_camera(self, kind: str) -> carla.Sensor:
+        bp = self.world.get_blueprint_library().find(f"sensor.camera.{kind}")
         bp.set_attribute("image_size_x", str(self.cfg.cam_width))
         bp.set_attribute("image_size_y", str(self.cfg.cam_height))
         bp.set_attribute("fov", str(self.cfg.cam_fov))
-        # Ön cama yakın, sürücü göz hizası
+        # Ön cama yakın, sürücü göz hizası. Tüm kameralar aynı konumda -> pikseller örtüşür
         tf = carla.Transform(carla.Location(x=1.5, z=1.5), carla.Rotation(pitch=-5))
         cam = self.world.spawn_actor(bp, tf, attach_to=self.vehicle)
-        cam.listen(self._cam_queue.put)
+        q: queue.Queue = queue.Queue()
+        cam.listen(q.put)
         self.actors.append(cam)
+        self.cameras[kind] = cam
+        self._queues[kind] = q
         return cam
 
     def _spawn_npcs(self, n: int) -> None:
         bps = [b for b in self.world.get_blueprint_library().filter("vehicle.*")
                if int(b.get_attribute("number_of_wheels")) == 4]
+        bikes = [b for b in self.world.get_blueprint_library().filter("vehicle.*")
+                 if int(b.get_attribute("number_of_wheels")) == 2]
         points = self.map.get_spawn_points()
         random.shuffle(points)
         ego_loc = self.vehicle.get_location()
@@ -105,23 +126,62 @@ class CarlaSession:
                 break
             if sp.location.distance(ego_loc) < 15:
                 continue
-            v = self.world.try_spawn_actor(random.choice(bps), sp)
+            pool = bikes if bikes and random.random() < 0.15 else bps
+            v = self.world.try_spawn_actor(random.choice(pool), sp)
             if v:
                 v.set_autopilot(True, self.cfg.tm_port)
                 self.actors.append(v)
                 count += 1
         print(f"[sim] {count} NPC araç eklendi")
 
-    # ------------------------------------------------------------------- loop
-    def tick(self, timeout: float = 5.0) -> tuple[int, np.ndarray]:
-        """Simülasyonu bir adım ilerletir, o kareye ait BGR kamera görüntüsünü döndürür."""
-        frame = self.world.tick()
-        while True:
-            img = self._cam_queue.get(timeout=timeout)
-            if img.frame == frame:
+    def _spawn_walkers(self, n: int) -> None:
+        lib = self.world.get_blueprint_library()
+        walker_bps = lib.filter("walker.pedestrian.*")
+        ctrl_bp = lib.find("controller.ai.walker")
+        walkers = []
+        for _ in range(n * 2):                      # bazı noktalar dolu olabilir
+            if len(walkers) >= n:
                 break
-        arr = np.frombuffer(img.raw_data, dtype=np.uint8).reshape(img.height, img.width, 4)
-        return frame, arr[:, :, :3].copy()   # BGRA -> BGR (OpenCV formatı)
+            loc = self.world.get_random_location_from_navigation()
+            if loc is None:
+                continue
+            bp = random.choice(walker_bps)
+            if bp.has_attribute("is_invincible"):
+                bp.set_attribute("is_invincible", "false")
+            w = self.world.try_spawn_actor(bp, carla.Transform(loc + carla.Location(z=1)))
+            if w:
+                walkers.append(w)
+        self.world.tick()
+        for w in walkers:
+            c = self.world.spawn_actor(ctrl_bp, carla.Transform(), attach_to=w)
+            self.walker_controllers.append(c)
+            self.actors.append(w)
+        self.world.tick()
+        self.world.set_pedestrians_cross_factor(0.2)   # %20'si yoldan karşıya geçer
+        for c in self.walker_controllers:
+            c.start()
+            c.go_to_location(self.world.get_random_location_from_navigation())
+            c.set_max_speed(1.0 + random.random() * 0.8)
+        print(f"[sim] {len(walkers)} yaya eklendi")
+
+    # ---------------------------------------------------------------- weather
+    def set_weather(self, name: str) -> None:
+        self.world.set_weather(getattr(carla.WeatherParameters, name))
+
+    # ------------------------------------------------------------------- loop
+    def tick(self, timeout: float = 10.0) -> tuple[int, np.ndarray]:
+        """Simülasyonu bir adım ilerletir, o kareye ait BGR kamera görüntüsünü döndürür.
+
+        Ek kameraların ham görüntüleri `self.images[ad]` içinde bulunur.
+        """
+        frame = self.world.tick()
+        for name, q in self._queues.items():
+            while True:
+                img = q.get(timeout=timeout)
+                if img.frame == frame:
+                    self.images[name] = img
+                    break
+        return frame, to_bgra(self.images["rgb"])[:, :, :3].copy()
 
     def speed(self) -> float:
         """Ego aracın hızı (m/s)."""
@@ -138,15 +198,27 @@ class CarlaSession:
     # ---------------------------------------------------------------- cleanup
     def __exit__(self, *exc) -> None:
         print("[sim] Temizleniyor...")
-        try:
-            if self.camera is not None:
-                self.camera.stop()
-        except Exception:
-            pass
-        self.client.apply_batch([carla.command.DestroyActor(a) for a in self.actors])
+        for c in self.walker_controllers:
+            try:
+                c.stop()
+            except Exception:
+                pass
+        for cam in self.cameras.values():
+            try:
+                cam.stop()
+            except Exception:
+                pass
+        # Sensörler durduktan sonra senkron sil (sunucu silinmiş sensöre veri göndermesin)
+        self.client.apply_batch_sync([carla.command.DestroyActor(a)
+                                      for a in self.walker_controllers + self.actors], True)
         if self._orig_settings is not None:
             self.world.apply_settings(self._orig_settings)
         try:
             self.tm.set_synchronous_mode(False)
         except Exception:
             pass
+
+
+def to_bgra(img: carla.Image) -> np.ndarray:
+    """carla.Image -> (H, W, 4) uint8 BGRA dizisi."""
+    return np.frombuffer(img.raw_data, dtype=np.uint8).reshape(img.height, img.width, 4)

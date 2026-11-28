@@ -11,5 +11,5 @@ export __NV_PRIME_RENDER_OFFLOAD=1
 export __VK_LAYER_NV_optimus=NVIDIA_only
 export __GLX_VENDOR_LIBRARY_NAME=nvidia
 
-exec "$CARLA_ROOT/CarlaUE4.sh" -prefernvidia -quality-level="$QUALITY" \
+exec "$CARLA_ROOT/CarlaUE4.sh" -prefernvidia -nosound -quality-level="$QUALITY" \
      -ResX=1280 -ResY=720 -windowed -carla-rpc-port=2000 "${EXTRA[@]}"

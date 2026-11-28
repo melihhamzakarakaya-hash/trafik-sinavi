@@ -62,6 +62,24 @@ class LaneRoute:
             total += abs(math.radians(d))
         return total
 
+    def distance_to_junction(self) -> float | None:
+        """Rota üzerinde bir sonraki kavşağın girişine kalan mesafe (m).
+
+        Kavşağın içindeysek ya da tamponda kavşak yoksa None döner.
+        """
+        loc = self.vehicle.get_location()
+        if self.map.get_waypoint(loc).is_junction:
+            return None
+        prev = loc
+        dist = 0.0
+        for wp in self.buffer:
+            p = wp.transform.location
+            dist += p.distance(prev)
+            prev = p
+            if wp.is_junction:
+                return dist
+        return None
+
     def draw(self, world: carla.World, life: float = 0.1) -> None:
         """Rotayı simülatörde görselleştirir (hata ayıklama)."""
         for wp in list(self.buffer)[::2]:
