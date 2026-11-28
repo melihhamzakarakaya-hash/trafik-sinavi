@@ -19,7 +19,7 @@ WEATHER_PRESETS = [
 class SimConfig:
     host: str = "localhost"
     port: int = 2000
-    tm_port: int = 8000
+    tm_port: int = 8100               # 8000 sık kullanılan bir port, çakışmasın
     town: str | None = None          # None: açık olan haritayı kullan
     fps: int = 20                    # simülasyon adımı = 1/fps saniye
     vehicle: str = "vehicle.tesla.model3"

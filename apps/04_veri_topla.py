@@ -15,6 +15,7 @@ veri çeşitlendirilir.
 """
 import hashlib
 import random
+import subprocess
 import sys
 import time
 from collections import Counter
@@ -27,6 +28,7 @@ import cv2
 
 from otonom.hud import draw_hud
 from otonom.perception.autolabel import CLASSES, AutoLabeler, draw_labels
+from otonom.server import is_alive, restart_server
 from otonom.sim import WEATHER_PRESETS, CarlaSession, SimConfig, to_bgra
 
 DEFAULT_TOWNS = ["Town01", "Town02", "Town03", "Town05", "Town10HD_Opt"]
@@ -37,6 +39,11 @@ def split_of(town: str, tick: int, val_ratio: float) -> str:
     # sızar. Bu yüzden 400 tick'lik (20 sn) blokları bütün olarak ayırıyoruz.
     h = int(hashlib.md5(f"{town}-{tick // 400}".encode()).hexdigest(), 16)
     return "val" if (h % 1000) / 1000 < val_ratio else "train"
+
+
+def count_existing(out: Path, town_short: str) -> int:
+    return sum(len(list((out / "images" / sp).glob(f"{town_short}_*.jpg")))
+               for sp in ("train", "val"))
 
 
 def collect_town(town: str, args, out: Path, stats: Counter) -> bool:
@@ -50,7 +57,11 @@ def collect_town(town: str, args, out: Path, stats: Counter) -> bool:
         labeler = AutoLabeler(sim.world, sim.vehicle, sim.cameras["instance_segmentation"],
                               cfg.cam_width, cfg.cam_height, cfg.cam_fov)
         town_short = town.replace("_Opt", "")
-        saved, tick, stuck = 0, 0, 0
+        # Kaldığı yerden devam: bu haritada daha önce kaydedilenleri say
+        saved = count_existing(out, town_short)
+        if saved:
+            print(f"  [devam] {town_short}: {saved} kare zaten var")
+        tick, stuck = 0, 0
         t0 = time.time()
         sim.set_weather(random.choice(WEATHER_PRESETS))
 
@@ -85,7 +96,7 @@ def collect_town(town: str, args, out: Path, stats: Counter) -> bool:
                 continue
 
             split = split_of(town_short, tick, args.val_orani)
-            name = f"{town_short}_{frame:08d}"
+            name = f"{town_short}_{saved:06d}"   # sunucu yeniden açılınca frame no sıfırlanır
             cv2.imwrite(str(out / "images" / split / f"{name}.jpg"), img,
                         [cv2.IMWRITE_JPEG_QUALITY, 92])
             (out / "labels" / split / f"{name}.txt").write_text(
@@ -117,8 +128,9 @@ def main():
     p.add_argument("--haritalar", nargs="+", default=DEFAULT_TOWNS)
     p.add_argument("--kare", type=int, default=1000, help="Harita başına kaydedilecek kare")
     p.add_argument("--aralik", type=int, default=10, help="Her N tick'te bir kaydet (20 tick = 1 sn)")
-    p.add_argument("--npc", type=int, default=40)
-    p.add_argument("--yaya", type=int, default=60)
+    p.add_argument("--npc", type=int, default=30)
+    p.add_argument("--yaya", type=int, default=40)
+    p.add_argument("--deneme", type=int, default=5, help="Sunucu çökerse kaç kez yeniden denensin")
     p.add_argument("--hava-araligi", type=int, default=1200)
     p.add_argument("--val-orani", type=float, default=0.15)
     p.add_argument("--bos-orani", type=float, default=0.1,
@@ -126,6 +138,7 @@ def main():
     p.add_argument("--cikti", default=str(ROOT / "data" / "carla_yolo"))
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--goster", action="store_true", help="Etiketli önizleme penceresi")
+    p.add_argument("--cocuk", default=None, help=argparse.SUPPRESS)
     args = p.parse_args()
 
     out = Path(args.cikti)
@@ -135,17 +148,49 @@ def main():
     (out / "dataset.yaml").write_text(
         f"path: {out.resolve()}\ntrain: images/train\nval: images/val\nnames:\n{names}\n")
 
-    stats: Counter = Counter()
-    for town in args.haritalar:
-        print(f"\n=== {town} ===")
-        if not collect_town(town, args, out, stats):
-            break
-    cv2.destroyAllWindows()
+    # Alt süreç modu: tek bir haritayı topla ve çık
+    if args.cocuk:
+        ok = collect_town(args.cocuk, args, out, Counter())
+        cv2.destroyAllWindows()
+        sys.exit(0 if ok else 2)
 
-    n_train = len(list((out / "images" / "train").glob("*.jpg")))
-    n_val = len(list((out / "images" / "val").glob("*.jpg")))
-    print(f"\nToplam: train={n_train}, val={n_val}")
-    print("Bu oturumdaki etiket dağılımı:")
+    # Ana süreç: her haritayı ayrı süreçte çalıştır. CARLA'nın C++ istemcisi
+    # zaman aşımında süreci doğrudan öldürebiliyor (Python yakalayamıyor);
+    # bu yapı sayesinde sunucuyu yeniden başlatıp kaldığı yerden devam ederiz.
+    passthrough = [a for a in sys.argv[1:]]
+    stop_all = False
+    for town in args.haritalar:
+        print(f"\n=== {town} ===", flush=True)
+        for attempt in range(args.deneme):
+            if not is_alive(args.host, args.port):
+                restart_server()
+            rc = subprocess.run([sys.executable, "-u", __file__, *passthrough,
+                                 "--cocuk", town]).returncode
+            if rc == 0:
+                break
+            if rc == 2:                            # kullanıcı 'q' ile çıktı
+                stop_all = True
+                break
+            print(f"  [hata] alt süreç çöktü (kod {rc}), deneme {attempt + 1}/{args.deneme}",
+                  flush=True)
+            restart_server()
+        else:
+            print(f"  [hata] {town} atlandı")
+        if stop_all:
+            break
+    print_summary(out)
+
+
+def print_summary(out: Path) -> None:
+    stats: Counter = Counter()
+    for split in ("train", "val"):
+        n = len(list((out / "images" / split).glob("*.jpg")))
+        print(f"{split}: {n} kare")
+        for f in (out / "labels" / split).glob("*.txt"):
+            for line in f.read_text().splitlines():
+                if line.strip():
+                    stats[CLASSES[int(line.split()[0])]] += 1
+    print("Tüm veri setindeki etiket dağılımı:")
     for c in CLASSES:
         print(f"  {c:14s} {stats[c]}")
 
