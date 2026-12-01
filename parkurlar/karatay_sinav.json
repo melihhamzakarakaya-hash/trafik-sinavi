@@ -1,0 +1,12 @@
+{
+  "ad": "Konya Karatay sınav alanı (Kumköprü turu)",
+  "osm": "../data/haritalar/karatay_sinav.osm",
+  "hiz_limiti": 50,
+  "noktalar": [
+    "37.853843, 32.519735",
+    "37.852370, 32.522771",
+    "37.855551, 32.523120",
+    "37.854672, 32.525170",
+    "37.853843, 32.519735"
+  ]
+}

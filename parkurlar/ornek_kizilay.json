@@ -1,0 +1,10 @@
+{
+  "ad": "Örnek: Kızılay test güzergâhı",
+  "osm": "../data/haritalar/test_kizilay.osm",
+  "hiz_limiti": 50,
+  "noktalar": [
+    "39.922454, 32.850472",
+    "39.920703, 32.854319",
+    "39.918073, 32.857526"
+  ]
+}

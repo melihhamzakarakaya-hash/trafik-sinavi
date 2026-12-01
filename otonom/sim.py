@@ -21,6 +21,8 @@ class SimConfig:
     port: int = 2000
     tm_port: int = 8100               # 8000 sık kullanılan bir port, çakışmasın
     town: str | None = None          # None: açık olan haritayı kullan
+    xodr: str | None = None          # OpenDRIVE dosyası (örn. OSM'den çevrilmiş gerçek yollar)
+    spawn: carla.Transform | None = None   # ego aracın başlangıcı (None: rastgele)
     fps: int = 20                    # simülasyon adımı = 1/fps saniye
     vehicle: str = "vehicle.tesla.model3"
     cam_width: int = 800
@@ -55,7 +57,11 @@ class CarlaSession:
         self.client = carla.Client(cfg.host, cfg.port)
         self.client.set_timeout(60.0)
         self.world = self.client.get_world()
-        if cfg.town and not self.world.get_map().name.endswith(cfg.town):
+        if cfg.xodr:
+            from otonom.osm import load_xodr_world
+            print(f"[sim] {cfg.xodr} yükleniyor...")
+            self.world = load_xodr_world(self.client, cfg.xodr)
+        elif cfg.town and not self.world.get_map().name.endswith(cfg.town):
             print(f"[sim] {cfg.town} yükleniyor...")
             self.world = self.client.load_world(cfg.town)
         self.map = self.world.get_map()
@@ -88,14 +94,28 @@ class CarlaSession:
     def _spawn_ego(self) -> carla.Vehicle:
         bp = self.world.get_blueprint_library().find(self.cfg.vehicle)
         bp.set_attribute("role_name", "hero")
-        points = self.map.get_spawn_points()
+        points = self.spawn_points()
         random.shuffle(points)
+        if self.cfg.spawn is not None:
+            points.insert(0, self.cfg.spawn)
         for sp in points:
             v = self.world.try_spawn_actor(bp, sp)
             if v is not None:
                 self.actors.append(v)
                 return v
         raise RuntimeError("Ego araç için boş spawn noktası bulunamadı")
+
+    def spawn_points(self) -> list[carla.Transform]:
+        """Haritanın spawn noktaları; OSM'den üretilen haritalarda olmayabilir,
+        o zaman şerit üzerindeki waypoint'lerden üretilir."""
+        points = list(self.map.get_spawn_points())
+        if not points:
+            for wp in self.map.generate_waypoints(25.0):
+                if wp.lane_type == carla.LaneType.Driving and not wp.is_junction:
+                    tf = wp.transform
+                    points.append(carla.Transform(tf.location + carla.Location(z=0.6),
+                                                  tf.rotation))
+        return points
 
     def _attach_camera(self, kind: str) -> carla.Sensor:
         bp = self.world.get_blueprint_library().find(f"sensor.camera.{kind}")
@@ -117,7 +137,7 @@ class CarlaSession:
                if int(b.get_attribute("number_of_wheels")) == 4]
         bikes = [b for b in self.world.get_blueprint_library().filter("vehicle.*")
                  if int(b.get_attribute("number_of_wheels")) == 2]
-        points = self.map.get_spawn_points()
+        points = self.spawn_points()
         random.shuffle(points)
         ego_loc = self.vehicle.get_location()
         count = 0

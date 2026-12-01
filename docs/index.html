@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trafik Sınavı Simülatörü</title>
+<meta name="description" content="CARLA üzerinde gerçek haritalı ehliyet direksiyon sınavı simülatörü: Konya Karatay sınav alanı, hakem, otonom sürücü.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE  occasion: a project site, confident and technical, like a road-authority poster
+   IDEA   the driving-exam route itself: asphalt ground, white lane paint, the orange exam line
+   PICTURE the simulator's own windshield view, then the bird's-eye Karatay route map
+   COLOUR asphalt #1c1e21, lane white #f2f1ec, route orange #ff9b28, sign blue #1565c0, fail red #e5484d
+   TYPE   Overpass 800 (highway-sign lettering) + Overpass
+   LAYOUT title across the top, windshield picture full width beneath; phone stacks title, picture, figures */
+:root{color-scheme:dark;--bg:#1c1e21;--road:#26292d;--edge:#3a3e44;--ink:#f2f1ec;--mute:#b4b6b9;--route:#ff9b28;--blue:#1565c0;--red:#e5484d;--green:#3fbf6f}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Overpass,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--route)}
+img{max-width:100%;display:block}
+h1,h2,h3{font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1{font-size:clamp(36px,5.6vw,64px)}
+h2{font-size:clamp(28px,3.4vw,42px);margin-bottom:14px}
+h3{font-size:20px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:66ch}
+.band{padding:clamp(32px,5vw,72px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--edge)}
+nav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;padding:12px max(5vw,16px)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;color:var(--ink);text-decoration:none;margin-right:auto}
+.logo svg{flex:none}
+nav a.l{color:var(--mute);text-decoration:none;font-size:15px;padding:8px 0}
+nav a.l:hover,nav a.l:focus-visible{color:var(--ink)}
+.hero{padding-bottom:0}
+.hero .top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;align-items:end;margin-bottom:28px}
+.lead{font-size:19px;color:var(--mute);margin:0}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:6px;font-weight:600;text-decoration:none;border:2px solid var(--route)}
+.btn.p{background:var(--route);color:#1c1e21}
+.btn.s{color:var(--route)}
+.btn:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.shield{position:relative;border-radius:14px 14px 0 0;overflow:hidden;border:2px solid var(--edge);border-bottom:0;background:#000}
+.shield img{width:100%;aspect-ratio:16/9;object-fit:cover}
+.tag{position:absolute;left:14px;bottom:14px;background:rgba(20,22,25,.85);padding:6px 12px;border-radius:6px;font-size:14px;color:var(--ink)}
+.road{background:var(--road);border-top:6px solid var(--route);position:relative}
+.road::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:4px dashed rgba(242,241,236,.22)}
+.figs{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:14px}
+.fig{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:14px 16px}
+.fig b{display:block;font-size:clamp(28px,3vw,36px);font-weight:800;line-height:1.1;white-space:nowrap}
+.fig span{color:var(--mute);font-size:15px}
+.steps{list-style:none;margin:28px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;position:relative}
+.steps::before{content:"";position:absolute;left:0;right:0;top:22px;height:6px;background:var(--route);border-radius:3px}
+.steps li{position:relative;padding:0 14px 0 0}
+.steps .dot{width:50px;height:50px;border-radius:50%;background:var(--bg);border:5px solid var(--route);display:grid;place-items:center;font-weight:800;position:relative}
+.steps h3{margin-top:14px}
+.steps p{font-size:15.5px;color:var(--mute)}
+.split{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(24px,4vw,48px);align-items:start}
+.map{border-radius:10px;overflow:hidden;border:2px solid var(--edge)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;font-size:14px;color:var(--mute)}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}
+.kv{width:100%;border-collapse:collapse;margin-top:8px}
+.kv td{padding:9px 0;border-bottom:1px solid var(--edge);vertical-align:top}
+.kv td:last-child{text-align:right;white-space:nowrap;font-weight:600}
+.note{font-size:15px;color:var(--mute);border-left:4px solid var(--blue);padding:4px 0 4px 14px;margin-top:18px}
+.pen{display:grid;gap:8px;margin-top:10px}
+.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 4.2em;gap:14px;align-items:center;font-size:15.5px}
+.bar{height:16px;background:var(--edge);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--route)}
+.row.f .bar i{background:var(--red)}
+.row b{text-align:right;white-space:nowrap}
+.lv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:26px}
+.lv div{background:var(--road);border-radius:8px;padding:16px;border-top:5px solid var(--blue)}
+.lv b{font-size:28px;font-weight:800}
+.lv p{margin:4px 0 0;font-size:15px;color:var(--mute)}
+.code{position:relative;background:#111214;border:1px solid var(--edge);border-radius:8px;margin:10px 0 18px}
+.code pre{margin:0;padding:16px 16px;padding-right:96px;overflow-x:auto;font:15px/1.55 ui-monospace,"JetBrains Mono",Consolas,monospace;color:#e8e6df}
+.code button{position:absolute;top:8px;right:8px;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid var(--edge);background:var(--road);color:var(--ink);font:600 14px Overpass,sans-serif;cursor:pointer}
+.code button:hover{border-color:var(--route)}
+.keys{display:flex;flex-wrap:wrap;gap:10px 18px;font-size:15px;color:var(--mute)}
+kbd{display:inline-block;min-width:30px;text-align:center;padding:2px 8px;border:1px solid var(--edge);border-bottom-width:3px;border-radius:5px;background:var(--road);color:var(--ink);font:600 14px Overpass,sans-serif;margin-right:4px}
+.shot{border-radius:10px;overflow:hidden;border:2px solid var(--edge);margin-bottom:12px}
+footer{border-top:6px solid var(--route);background:#141518;color:var(--mute);font-size:15px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-between}
+@media(max-width:900px){.steps{grid-template-columns:minmax(0,1fr);gap:18px}.steps::before{left:22px;right:auto;top:0;bottom:0;width:6px;height:auto}.steps li{display:grid;grid-template-columns:50px minmax(0,1fr);gap:0 16px;padding:0}.steps h3{margin-top:10px}.steps p{grid-column:2}.lv{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.hero .top,.split{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){nav a.l{display:none}.row{grid-template-columns:minmax(0,1fr) 3.6em}.row .bar{grid-column:1/-1;grid-row:2}.lv{grid-template-columns:minmax(0,1fr)}body{font-size:16px}.lead{font-size:17px}}
+@media(prefers-reduced-motion:no-preference){.shield img{animation:in .9s ease-out both}@keyframes in{from{transform:scale(1.04);opacity:.4}to{transform:none;opacity:1}}}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="logo" href="#ust"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="6" fill="#1565c0"/><path d="M11 25 L13 5 M19 25 L17 5" stroke="#fff" stroke-width="2.4"/><path d="M15 23v-3M15 16v-3M15 9V7" stroke="#ff9b28" stroke-width="2.4"/></svg>Trafik Sınavı</a>
+  <a class="l" href="#nasil">Nasıl çalışır</a>
+  <a class="l" href="#karatay">Karatay parkuru</a>
+  <a class="l" href="#hakem">Hakem</a>
+  <a class="l" href="#calistir">Çalıştır</a>
+  <a class="l" href="https://github.com/melihhamzakarakaya-hash/trafik-sinavi">GitHub</a>
+</div></nav>
+
+<header class="band hero" id="ust"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Gerçek sınav alanında direksiyon sınavı</h1>
+    </div>
+    <div>
+      <p class="lead">Konya Karatay sınav alanının gerçek haritası CARLA'ya aktarıldı: yollar, yokuşlar, binalar. Sen ya da otonom sürücü güzergâhı tamamlarken bir hakem her hatayı puandan düşer.</p>
+      <div class="btns">
+        <a class="btn p" href="#calistir">Nasıl çalıştırılır</a>
+        <a class="btn s" href="https://github.com/melihhamzakarakaya-hash/trafik-sinavi">Kaynak kod</a>
+      </div>
+    </div>
+  </div>
+  <div class="shield">
+    <img src="surus.jpg" alt="Simülatörden kare: yol çizgileri ve turuncu sınav rotası çizilmiş sokak, iki yanda evler, sol üstte puan ve hız, sağ üstte mini harita" width="1280" height="720">
+    <span class="tag">Otonom sürücü, Karatay turunda 35. saniye · 48 km/h</span>
+  </div>
+</div></header>
+
+<section class="band road" aria-label="Parkur özeti"><div class="wrap figs">
+  <div class="fig"><b>2,1 km</b><span>Karatay turu</span></div>
+  <div class="fig"><b>11</b><span>sağa-sola dönüş</span></div>
+  <div class="fig"><b>10</b><span>kavşaktan geçiş</span></div>
+  <div class="fig"><b>50 km/h</b><span>hız sınırı</span></div>
+  <div class="fig"><b>822</b><span>yapı: 122 OSM + 700 ev</span></div>
+  <div class="fig"><b>%5,6</b><span>en dik yokuş</span></div>
+</div></section>
+
+<section class="band" id="nasil"><div class="wrap">
+  <h2>Haritadan sınava beş adım</h2>
+  <p>Bir yerin enlem ve boylamını vermek yetiyor. Gerisini araçlar sırayla hallediyor.</p>
+  <ol class="steps">
+    <li><div class="dot">1</div><h3>OpenStreetMap</h3><p>Seçilen alanın yolları, tek yön bilgisi, trafik ışıkları ve bina izleri indirilir.</p></li>
+    <li><div class="dot">2</div><h3>OpenDRIVE</h3><p>Yollar CARLA'nın okuduğu biçime çevrilir. Simülatörü çökerten hatalı nesneler temizlenir.</p></li>
+    <li><div class="dot">3</div><h3>Yokuşlar</h3><p>SRTM 30 m yükseklik verisi her yolun profiline işlenir. Karatay'da alanın iki ucu arasında 16 m fark var.</p></li>
+    <li><div class="dot">4</div><h3>Binalar ve evler</h3><p>OSM binaları gerçek yerlerine konur. Haritada işaretlenmemiş boş sokaklara yola taşmayan 1–5 katlı evler dizilir.</p></li>
+    <li><div class="dot">5</div><h3>Sınav</h3><p>Güzergâh çizilir, sesli-yazılı talimat verilir, hakem puanlar ve sonunda karne yazılır.</p></li>
+  </ol>
+</div></section>
+
+<section class="band" id="karatay" style="background:var(--road)"><div class="wrap split">
+  <div>
+    <div class="map"><img src="harita.png" alt="Karatay sınav alanının kuşbakışı haritası: gri yollar, kahverengi binalar ve evler, turuncu çizgiyle sınav güzergâhı" width="1546" height="1301" loading="lazy"></div>
+    <div class="legend"><span><i style="background:#ff9b28"></i>Sınav güzergâhı</span><span><i style="background:#fff"></i>Başlangıç ve bitiş</span><span><i style="background:#ffdc00"></i>Ara noktalar</span><span><i style="background:#4e423a"></i>Bina ve evler</span></div>
+  </div>
+  <div>
+    <h2>Konya Karatay, Kumköprü turu</h2>
+    <p>Tur Büyük ve Küçük Kumköprü caddeleri arasındaki ara sokaklarda dönüyor ve başladığı yerde bitiyor. Hiçbir sokaktan iki kez geçmiyor.</p>
+    <p>Fetih ve Büyük Kumköprü caddeleri tek yönlü. Elle çizilen ilk turlar bu yüzden aynı bloğun etrafında dolanıyordu. Son tur, haritanın gerçek yol ağı üzerinde yapılan otomatik aramayla seçildi.</p>
+    <table class="kv">
+      <tr><td>Uzunluk</td><td>2.092 m</td></tr>
+      <tr><td>Manevra</td><td>11 dönüş, 10 kavşak</td></tr>
+      <tr><td>Süre sınırı</td><td>402 sn</td></tr>
+      <tr><td>Başlangıç</td><td>37.853843, 32.519735</td></tr>
+      <tr><td>Rakım farkı</td><td>~16 m</td></tr>
+    </table>
+    <p class="note">Bu resmî sınav güzergâhı değil, sınav alanının gerçek haritası üzerinde seçilmiş bir deneme turu. Parkur dosyasına Google Haritalar'dan kopyalanan noktalar yazılarak resmî rota da eklenebilir.</p>
+  </div>
+</div></section>
+
+<section class="band" id="hakem"><div class="wrap split">
+  <div>
+    <h2>Hakem 100 puandan düşer</h2>
+    <p>70 puanın altına inen ya da kırmızı ışık veya kaza gibi ağır bir hata yapan sürücü kalır. Kırmızı çubuklar sınavı tek başına bitiren hatalar.</p>
+    <div class="pen" id="pen"></div>
+  </div>
+  <div>
+    <div class="shot"><img src="donus.jpg" alt="Kavşağa yaklaşan aracın görüntüsü: turuncu rota sola kıvrılıyor, ekranın üstünde talimat yazıyor" width="1280" height="720" loading="lazy"></div>
+    <p>Kamera görüntüsünün üstüne şerit çizgileri ve rota çiziliyor, çünkü CARLA OpenStreetMap yollarına çizgi koymuyor. Hakem de düz çizgi ihlalini bu çizgilere göre veriyor.</p>
+    <p>Deneme sürüşünde otonom sürücü ilk 45 saniyede düz şerit çizgisini bir kez geçti ve puanı 97'de kaldı.</p>
+  </div>
+</div>
+<div class="wrap">
+  <div class="lv">
+    <div><b>1</b><p>Gündüz, boş yol</p></div>
+    <div><b>2</b><p>Gündüz, 25 araç ve 30 yaya</p></div>
+    <div><b>3</b><p>Gece ve yağmur, trafikli</p></div>
+    <div><b>4</b><p>Gece, yağmur, trafik ve aniden yola çıkan yaya</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="calistir" style="background:var(--road)"><div class="wrap split">
+  <div>
+    <h2>Çalıştır</h2>
+    <p>CARLA 0.9.16 ve Python 3.12 gerekir. Önce sunucuyu aç, sonra sınavı başlat.</p>
+    <div class="code"><pre>git clone https://github.com/melihhamzakarakaya-hash/trafik-sinavi
+cd trafik-sinavi
+python -m venv .venv &amp;&amp; . .venv/bin/activate
+pip install -r requirements.txt
+./scripts/carla_baslat.sh Low</pre><button type="button">Kopyala</button></div>
+    <div class="code"><pre>python apps/07_trafik_sinavi.py --parkur parkurlar/karatay_sinav.json</pre><button type="button">Kopyala</button></div>
+    <div class="code"><pre>python apps/07_trafik_sinavi.py --parkur parkurlar/karatay_sinav.json \
+  --surucu otonom --zorluk 3</pre><button type="button">Kopyala</button></div>
+  </div>
+  <div>
+    <h3>Kendi yerini getir</h3>
+    <p>Herhangi bir sınav alanını bir komutla indir, sonra parkur dosyasına noktaları yaz.</p>
+    <div class="code"><pre>python scripts/osm_indir.py --merkez "37.8527, 32.5233" \
+  --yaricap 800 --ad karatay_sinav</pre><button type="button">Kopyala</button></div>
+    <h3>Tuşlar</h3>
+    <div class="keys">
+      <span><kbd>W</kbd>gaz</span><span><kbd>S</kbd>fren</span><span><kbd>A</kbd><kbd>D</kbd>direksiyon</span>
+      <span><kbd>Z</kbd><kbd>C</kbd>sinyal</span><span><kbd>R</kbd>geri vites</span><span><kbd>M</kbd>mini harita</span>
+      <span><kbd>L</kbd>şerit çizgileri</span><span><kbd>Esc</kbd>bitir</span>
+    </div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <div><b style="color:var(--ink)">Trafik Sınavı Simülatörü</b><br>Melih Hamza Karakaya · <a href="https://github.com/melihhamzakarakaya-hash/trafik-sinavi">github.com/melihhamzakarakaya-hash/trafik-sinavi</a></div>
+  <div>Harita verisi © OpenStreetMap katkıda bulunanlar (ODbL)<br>Simülatör: CARLA 0.9.16 · Yükseklik: SRTM</div>
+</div></footer>
+
+<script>
+{
+  const pen = [
+    ["Kırmızı ışıkta geçmek", 100, 1], ["Yayaya çarpmak", 100, 1], ["Başka araca çarpmak", 100, 1],
+    ["Engele veya kaldırıma çarpmak", 20, 0], ["Ters yöne girmek", 20, 0], ["Süreyi aşmak", 15, 0],
+    ["Yoldan çıkmak", 10, 0], ["Dur levhasında tam durmamak", 10, 0], ["Güzergâhtan sapmak", 10, 0],
+    ["Hız sınırını aşmak", 5, 0], ["Sinyalsiz dönmek", 5, 0], ["Düz şerit çizgisini geçmek", 3, 0],
+    ["Sinyalsiz şerit değiştirmek", 2, 0]
+  ];
+  document.getElementById("pen").innerHTML = pen.map(([t, p, f]) =>
+    `<div class="row${f ? " f" : ""}"><span>${t}</span><div class="bar"><i style="width:${Math.max(3, p)}%"></i></div><b>${f ? "kalır" : "−" + p}</b></div>`).join("");
+  for (const b of document.querySelectorAll(".code button")) {
+    b.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Kopyalandı"; }
+      catch (e) { b.textContent = "Seçip kopyala"; }
+      setTimeout(() => { b.textContent = "Kopyala"; }, 1800);
+    });
+  }
+}
+</script>
+</body>
+</html>

@@ -1,5 +1,13 @@
 .venv/
 __pycache__/
-data/
+# data/ aşağıda ayrıntılı
 *.pt
 runs/
+# Hazır gerçek haritalar (küçük kaynak dosyalar; .xodr ilk çalıştırmada yeniden üretilir)
+!data/
+data/*
+!data/haritalar/
+data/haritalar/*
+!data/haritalar/*.osm
+!data/haritalar/*_binalar.json
+!data/haritalar/*_yukseklik.npz

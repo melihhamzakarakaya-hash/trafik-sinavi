@@ -1,3 +1,76 @@
+# Trafik Sınavı Simülatörü + Otonom Araç
+
+> Bu klasör `~/Belgeler/goruntu` projesinin kopyası üzerine kuruldu (orijinal dokunulmadan duruyor).
+> Yeni olan: **ehliyet sınavı simülatörü** ve **gerçek dünya haritası (OpenStreetMap) içe aktarma**.
+
+## Trafik sınavı (yeni)
+
+```bash
+source .venv/bin/activate          # CARLA açık olmalı: ./scripts/carla_baslat.sh
+
+# Sen sür (klavye), CARLA şehrinde rastgele güzergâh
+python apps/07_trafik_sinavi.py --town Town05
+
+# Otonom aracı sınava sok; zorluk 1-4 (4: gece + yağmur + trafik + aniden yola çıkan yaya)
+python apps/07_trafik_sinavi.py --surucu otonom --zorluk 4
+```
+
+**Gerçek bir yerde sınav (ör. ehliyet sınav alanı):**
+
+1. Google Haritalar'da alana sağ tıkla, en üstteki `enlem, boylam` sayısına tıkla (kopyalanır).
+2. Yolları indir ve CARLA haritasına çevir:
+   ```bash
+   python scripts/osm_indir.py --merkez "39.9208, 32.8541" --yaricap 500 --ad sinav_alani
+   ```
+3. Güzergâhı yaz: `parkurlar/ornek_kizilay.json` dosyasını kopyala, `noktalar` listesine
+   Google Haritalar'dan kopyaladığın noktaları sırayla koy (başlangıç → ara noktalar → bitiş).
+4. `python apps/07_trafik_sinavi.py --parkur parkurlar/sinav_alani.json`
+
+**Kurallar ve cezalar** (`otonom/exam/referee.py`): 100 puandan başlanır, 70 altı ya da ağır ihlal = KALDI.
+
+| İhlal | Ceza |
+|---|---|
+| Kırmızı ışıkta geçmek · yayaya/araca çarpmak | sınav biter |
+| Ters yön | −20 |
+| Engele/kaldırıma çarpma | −20 |
+| Süre aşımı | −15 |
+| Yoldan çıkma · dur levhasında tam durmama · güzergâhtan sapma | −10 |
+| Hız sınırı (+5 km/h tolerans, her 3 sn) · sinyalsiz dönüş | −5 |
+| Düz şerit çizgisini geçme | −3 |
+| Sinyalsiz şerit değiştirme | −2 |
+
+Sınav sonunda `data/karneler/` altına karne (PNG + JSON) kaydedilir: harita üstünde güzergâh, gidilen yol ve ihlal yerleri.
+
+**Tuşlar:** W/↑ gaz · S/↓ fren · A/D direksiyon · Space el freni · Z/C sol/sağ sinyal · X sinyal kapat ·
+R geri vites · M mini harita · L şerit çizgileri · N rota çizgisi · ESC bitir
+
+**Yokuşlar ve binalar** (`otonom/terrain.py`): `osm_indir.py` yolların yanında SRTM 30 m yükseklik
+ızgarasını (`_yukseklik.npz`) ve OSM bina izlerini (`_binalar.json`) de indirir. Yükseklik her yolun
+OpenDRIVE profiline işlenir, yani yokuşlar gerçek. Binalar kat sayısına göre (yoksa türüne göre tahmini)
+yükseklikte, motorun küpleriyle örülmüş kutular olarak konur; çarpınca hakem ceza yazar. Mini harita da
+binaları gösterir. İstemezsen `--yokussuz` / `--binasiz`.
+
+**Otomatik evler:** OSM'de mahallelerin çoğu işaretlenmemiş (Karatay'da 1,5 km²'de yalnızca 129 bina var),
+bu yüzden sokaklar boş kalıyordu. `terrain.fill_houses` güzergâhın 300 m çevresindeki yolların iki yakasına,
+kaldırım payı bırakarak 15 m aralıkla 1–5 katlı ev kutuları dizer. Kavşak ağızlarına, yola ve gerçek OSM
+binalarına taşan ev konmaz; yerleşim her çalıştırmada aynıdır. Kapatmak için `--evsiz`.
+
+**Konya Karatay sınav alanı:** `parkurlar/karatay_sinav.json`, Kumköprü caddeleri arasında 2,1 km'lik bir tur
+(11 dönüş, 10 kavşak geçişi, 50 km/h). Resmî sınav güzergâhı değil; alanın gerçek haritası üzerinde seçilmiş
+bir deneme turu. Harita kaynak dosyaları depoda, `.xodr` ilk çalıştırmada üretilir.
+
+    python apps/07_trafik_sinavi.py --parkur parkurlar/karatay_sinav.json               # sen sür
+    python apps/07_trafik_sinavi.py --parkur parkurlar/karatay_sinav.json --surucu otonom
+
+![Karatay parkuru](docs/harita.png)
+
+**Gerçek haritaların sınırları:** Ağaç, kaldırım taşı, levha modeli yok; binalar ve otomatik evler düz kutu (çatı ve pencere yok).
+Yollar arasındaki boş zemin düz kalır, eğim yalnızca yollarda. CARLA bu yollara
+şerit çizgisi koymadığı için çizgiler ve rota kamera görüntüsünün üstüne çiziliyor (`otonom/exam/overlay.py`).
+Trafik ışıkları OSM'deki bilgiye göre konur; eksikse `--tum-kavsak-isik` ile her kavşağa konabilir.
+
+---
+
 # Otonom Araç – TEKNOFEST Robotaksi Hazırlık Projesi
 
 CARLA simülatöründe görüntü işleme ve kontrol algoritmalarıyla otonom sürüş.
@@ -54,8 +127,17 @@ otonom/
   perception/lane.py     klasik şerit tespiti
   planning/route.py      waypoint rota tamponu, koordinat dönüşümü
   control/controllers.py PID, hız kontrolcüsü, Pure Pursuit
+  osm.py                 OpenStreetMap indirme, OpenDRIVE'a çevirme, enlem/boylam <-> CARLA
+  terrain.py             yükseklik verisi -> yol eğimi, OSM binaları -> CARLA'da kutular
+  exam/course.py         sınav güzergâhı, ilerleme, "120 m sonra sola dön" talimatları
+  exam/referee.py        hakem: kurallar ve puanlama
+  exam/drivers.py        klavye sürücü ve otonom sınav sürücüsü
+  exam/mapview.py        mini harita ve karne haritası
+  exam/overlay.py        şerit çizgilerini ve rotayı kamera görüntüsüne çizme
+parkurlar/               sınav güzergâhı dosyaları (JSON)
 apps/                    çalıştırılabilir adımlar
 scripts/carla_baslat.sh  simülatörü NVIDIA GPU'da başlatır
+scripts/osm_indir.py     gerçek bölgenin yollarını indirir ve çevirir
 data/                    kaydedilen kareler, veri setleri (git dışı)
 ```
 
