@@ -1,0 +1,15 @@
+{
+  "ad": "Konya Selçuklu sınav alanı (Yazır turu)",
+  "baslik": "Selçuklu",
+  "ilce": "Yazır Mah. · Elmalı Hamdi Hoca Cd. çevresi",
+  "aciklama": "Yazır turu · 2,5 km · 15 dönüş",
+  "osm": "../data/haritalar/selcuklu_sinav.osm",
+  "hiz_limiti": 50,
+  "noktalar": [
+    "37.959103, 32.500201",
+    "37.963426, 32.499182",
+    "37.961302, 32.498510",
+    "37.957448, 32.498126",
+    "37.959103, 32.500201"
+  ]
+}

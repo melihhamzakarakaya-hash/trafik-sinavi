@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ehliyet sınavını tek komutla başlatır: CARLA kapalıysa açar, hazır olunca sınavı açar.
-#   ./scripts/sinav.sh                 # sen sür (Karatay parkuru)
+#   ./scripts/sinav.sh                 # seçim ekranı: alan, sürücü, zorluk
 #   ./scripts/sinav.sh --surucu otonom # otonom sürücüyü izle
 #   ./scripts/sinav.sh --asama park    # yalnızca paralel park çalış
 cd "$(dirname "$0")/.." || exit 1
@@ -22,4 +22,4 @@ except RuntimeError: sys.exit(1)" 2>/dev/null; do
     echo "CARLA hazır."
 fi
 
-exec $PY apps/07_trafik_sinavi.py --parkur parkurlar/karatay_sinav.json "$@"
+exec $PY apps/07_trafik_sinavi.py "$@"

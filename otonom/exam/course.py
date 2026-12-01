@@ -64,11 +64,50 @@ class CourseSpec:
 _PLANNERS: dict = {}
 
 
+class SafeRoutePlanner(GlobalRoutePlanner):
+    """CARLA'nın planlayıcısı, bir yol parçasını sonuna varana kadar `next()` ile yürür.
+    OSM'den üretilen bazı haritalarda (ör. Meram) bir parçanın sonu hiç gelmez, döngü
+    belleği bitirir. Burada yürüyüş, parçanın düz uzunluğunun birkaç katında kesilir ve
+    o parça atlanır."""
+
+    def _build_topology(self):
+        self._topology = []
+        res = self._sampling_resolution
+        skipped = 0
+        for wp1, wp2 in self._wmap.get_topology():
+            l1, l2 = wp1.transform.location, wp2.transform.location
+            x1, y1, z1, x2, y2, z2 = [round(v, 0) for v in (l1.x, l1.y, l1.z, l2.x, l2.y, l2.z)]
+            seg = {"entry": wp1, "exit": wp2, "entryxyz": (x1, y1, z1), "exitxyz": (x2, y2, z2),
+                   "path": []}
+            if l1.distance(l2) > res:
+                limit = int(5 * l1.distance(l2) / res) + 500
+                w = wp1.next(res)[0]
+                while w.transform.location.distance(l2) > res:
+                    seg["path"].append(w)
+                    if len(seg["path"]) > limit:
+                        break
+                    nxt = w.next(res)
+                    if not nxt:
+                        break
+                    w = nxt[0]
+                if len(seg["path"]) > limit:
+                    skipped += 1
+                    continue
+            else:
+                nxt = wp1.next(res)
+                if not nxt:
+                    continue
+                seg["path"].append(nxt[0])
+            self._topology.append(seg)
+        if skipped:
+            print(f"[rota] {skipped} bozuk yol parçası atlandı")
+
+
 def _planner(world_map: carla.Map, sampling: float) -> GlobalRoutePlanner:
     """Rota planlayıcı grafını harita başına bir kez kur (pahalı)."""
     key = (world_map.name, id(world_map), sampling)
     if key not in _PLANNERS:
-        _PLANNERS[key] = GlobalRoutePlanner(world_map, sampling)
+        _PLANNERS[key] = SafeRoutePlanner(world_map, sampling)
     return _PLANNERS[key]
 
 

@@ -1,0 +1,15 @@
+{
+  "ad": "Konya Meram sınav alanı (Karahüyük turu)",
+  "baslik": "Meram",
+  "ilce": "Karahüyük Mah. · Acarlar Sk. çevresi",
+  "aciklama": "Karahüyük turu · 2,1 km · 16 dönüş",
+  "osm": "../data/haritalar/meram_sinav.osm",
+  "hiz_limiti": 50,
+  "noktalar": [
+    "37.825349, 32.441825",
+    "37.825178, 32.437324",
+    "37.824169, 32.439758",
+    "37.822776, 32.441696",
+    "37.825349, 32.441825"
+  ]
+}

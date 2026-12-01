@@ -399,6 +399,16 @@ class AutoDriver:
         return None
 
     # ------------------------------------------------------------ ana adım
+    def _lookahead(self, speed: float) -> float:
+        """Pure Pursuit bakış mesafesi. Gerçek haritalarda kavşak dışında da 90°'lik kırılmalar
+        var (Meram, Selçuklu); uzak bakış virajın içini kesip kaldırıma çıkarıyordu. Önümüzdeki
+        12 m'de yön ne kadar çok dönüyorsa o kadar yakına bakılır."""
+        ld = self.lat.lookahead(speed)
+        bend = self.course.curvature_ahead(12.0)
+        if bend > 0.5:
+            ld = max(2.0, ld * max(0.45, 1.0 - 0.45 * (bend - 0.5)))
+        return ld
+
     def step(self, dt: float) -> carla.VehicleControl:
         v = self.vehicle.get_velocity()
         speed = math.hypot(v.x, v.y)
@@ -430,6 +440,11 @@ class AutoDriver:
             v_ref = min(v_ref, 10 / 3.6)
         elif sharp > 0.7:
             v_ref = min(v_ref, 15 / 3.6)
+        # keskin virajdan çıkarken araç yola hizalanmadan hızlanma (karşı şeride taşar)
+        ryaw = c.route[min(c.idx + 2, len(c.route) - 1)][0].transform.rotation.yaw
+        herr = abs((self.vehicle.get_transform().rotation.yaw - ryaw + 180) % 360 - 180)
+        if herr > 8:
+            v_ref = min(v_ref, max(10.0, 28 - herr) / 3.6)
         self.state = "SEYIR"
 
         def cap_for(dist: float, margin: float) -> float:
@@ -473,7 +488,7 @@ class AutoDriver:
                 target = c.point_ahead(self.lat.lookahead(speed))
                 return carla.VehicleControl(throttle=0.75, steer=self.lat.step(target))
 
-        target = c.point_ahead(self.lat.lookahead(speed))
+        target = c.point_ahead(self._lookahead(speed))
         steer = self.lat.step(target)
         throttle, brake = self.lon.step(v_ref, speed)
         if v_ref < 0.3 and speed < 1.0:

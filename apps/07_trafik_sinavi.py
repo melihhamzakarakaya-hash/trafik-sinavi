@@ -88,6 +88,8 @@ def parse_args():
                    help="Yalnızca bir aşamayı çalış: araç o aşamanın biraz öncesinden başlar")
     p.add_argument("--parksiz", action="store_true", help="Paralel park aşaması olmasın")
     p.add_argument("--rampasiz", action="store_true", help="Yokuşta kalkış aşaması olmasın")
+    p.add_argument("--secim", action="store_true",
+                   help="Açılışta sınav alanı seçim ekranını göster (alan verilmezse zaten açılır)")
     p.add_argument("--ekran-kaydet", type=float, default=None,
                    help="Her N saniyede bir ekran görüntüsünü data/ekran/ altına kaydet")
     return p.parse_args()
@@ -244,6 +246,17 @@ def main():
     args = parse_args()
     if args.seed is not None:
         random.seed(args.seed)
+    want_menu = args.secim or not (args.parkur or args.town or args.osm or args.xodr)
+    if want_menu and os.environ.get("SDL_VIDEODRIVER") != "dummy":
+        from otonom.exam.menu import choose
+        picked = choose(W, H, args.surucu, args.zorluk, ROOT / "parkurlar")
+        if picked is None:
+            return
+        area, args.surucu, args.zorluk = picked
+        if area.path:
+            args.parkur = str(area.path)
+        else:
+            args.town = args.town or "Town05"
     spec = CourseSpec.load(Path(args.parkur)) if args.parkur else None
     town, xodr = resolve_map(args, spec)
     lv = LEVELS[args.zorluk]

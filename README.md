@@ -6,6 +6,8 @@
 ## Trafik sınavı (yeni)
 
 ```bash
+./scripts/sinav.sh                 # seçim ekranı: Konya Karatay / Meram / Selçuklu, sürücü, zorluk
+
 source .venv/bin/activate          # CARLA açık olmalı: ./scripts/carla_baslat.sh
 
 # Sen sür (klavye), CARLA şehrinde rastgele güzergâh
@@ -103,9 +105,43 @@ açar). Bu laptopta (RTX 4060) Epic kalitede kare başına ~35 ms, yani gündüz
 
 Nerede zaman harcandığını görmek için `PROFIL=1` ile çalıştır: her 100 karede bölüm bölüm süreleri yazar.
 
-**Konya Karatay sınav alanı:** `parkurlar/karatay_sinav.json`, Kumköprü caddeleri arasında 2,1 km'lik bir tur
-(11 dönüş, 10 kavşak geçişi, 50 km/h). Resmî sınav güzergâhı değil; alanın gerçek haritası üzerinde seçilmiş
-bir deneme turu. Harita kaynak dosyaları depoda, `.xodr` ilk çalıştırmada üretilir.
+**Seçim ekranı:** `./scripts/sinav.sh` (ya da alan vermeden `python apps/07_trafik_sinavi.py`) açılışta
+sınav alanını, sürücüyü (sen / otonom) ve zorluğu sordurur. `parkurlar/` içindeki her JSON bir kart olur, yanında
+alanın OSM'den çizilmiş haritası ve parkur noktaları görünür. Tuşlar: Yukarı/Aşağı alan · S/O sürücü ·
+1-4 zorluk · Enter başla. Fareyle de seçilir. `--parkur` verilirse ekran atlanır, `--secim` ile zorla açılır.
+Karttaki yazılar parkur JSON'undaki `baslik`, `ilce`, `aciklama` alanlarından gelir.
+
+**Konya sınav alanları** (hepsi 50 km/h, başladığı yerde biten tur; resmî sınav güzergâhı değil, alanın gerçek
+haritası üzerinde `scripts/parkur_bul.py` ile seçilmiş deneme turları):
+
+| Alan | Dosya | Yer | Tur |
+|---|---|---|---|
+| Karatay | `parkurlar/karatay_sinav.json` | Mengene / Kumköprü, Fetih Cd. çevresi | 2,1 km, 11 dönüş |
+| Meram | `parkurlar/meram_sinav.json` | Karahüyük Mah., Acarlar Sk. çevresi | 2,1 km, 16 dönüş |
+| Selçuklu | `parkurlar/selcuklu_sinav.json` | Yazır Mah., Elmalı Hamdi Hoca Cd. çevresi | 2,5 km, 15 dönüş |
+
+Yerler harita kayıtları ve haberlerden bulundu ("Mengene Direksiyon Sınav Alanı" Moovit'te Selçuklu yazsa da
+Karatay'ın Mengene Mahallesi'nde, yani Kumköprü alanının yanında). Harita kaynak dosyaları depoda, `.xodr` ilk
+çalıştırmada üretilir.
+
+**Yeni alan eklemek:**
+
+    python scripts/osm_indir.py --merkez "37.8208, 32.4371" --yaricap 600 --ad meram_sinav
+    python scripts/parkur_bul.py --osm data/haritalar/meram_sinav.osm \
+        --ad "Konya Meram sınav alanı (Karahüyük turu)" --cikti parkurlar/meram_sinav.json
+
+`parkur_bul.py` CARLA'da haritayı açar, merkeze yakın ~2 km'lik, bol dönüşlü, aynı yoldan iki kez geçmeyen
+turlar dener ve en iyisini yazar. OSM'den üretilen bazı haritalarda bir yol parçasının sonu hiç gelmiyor,
+CARLA'nın rota planlayıcısı orada sonsuz döngüde belleği bitiriyordu; `otonom/exam/course.py` içindeki
+`SafeRoutePlanner` böyle parçaları atlar.
+
+**Yokuşlu kavşaklar:** Yükseklik her yolun referans çizgisinde ölçülür ve şerit boyunca yana doğru sabit kalır.
+Kavşakta bağlantı yollarının referans çizgileri birkaç metre arayla üst üste bindiği için yokuşta yüzeyler
+arasında 30 cm'ye varan basamaklar oluşuyordu (araç "kaldırıma çarptı" cezası alıyordu). `terrain.add_elevation`
+artık her kavşağı tek yükseklikte düz tutar ve çevresindeki 12 m'de araziye yumuşakça geçer (Meram'da en büyük
+basamak 32 cm'den 7 cm'ye indi). Bedeli: kavşaklar arası kısa yollar biraz dikleşir (Selçuklu parkurunda en dik
+yer %11,9). Otonom sürücü de keskin virajda daha yakına bakar (iç tarafı kesmez) ve virajdan çıkarken yola
+hizalanmadan hızlanmaz.
 
     python apps/07_trafik_sinavi.py --parkur parkurlar/karatay_sinav.json               # sen sür
     python apps/07_trafik_sinavi.py --parkur parkurlar/karatay_sinav.json --surucu otonom
@@ -182,10 +218,12 @@ otonom/
   exam/drivers.py        klavye sürücü ve otonom sınav sürücüsü
   exam/mapview.py        mini harita ve karne haritası
   exam/overlay.py        şerit çizgilerini ve rotayı kamera görüntüsüne çizme
+  exam/menu.py           açılıştaki alan / sürücü / zorluk seçim ekranı
 parkurlar/               sınav güzergâhı dosyaları (JSON)
 apps/                    çalıştırılabilir adımlar
 scripts/carla_baslat.sh  simülatörü NVIDIA GPU'da başlatır
 scripts/osm_indir.py     gerçek bölgenin yollarını indirir ve çevirir
+scripts/parkur_bul.py    gerçek haritada sınav turu arar, parkur JSON'u yazar
 data/                    kaydedilen kareler, veri setleri (git dışı)
 ```
 

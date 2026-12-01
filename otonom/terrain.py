@@ -181,15 +181,54 @@ def _ref_line(road: ET.Element, ds: float = 2.0):
     return out
 
 
+def _junction_flattened(root: ET.Element, elev: Elevation, blend_m: float = 12.0):
+    """Kavşakları düzleştiren yükseklik fonksiyonu (x, y) -> z.
+
+    Yükseklik her yolun referans çizgisinde ölçülür ve şerit boyunca yana doğru sabit
+    kalır. Kavşakta bağlantı yollarının referans çizgileri birkaç metre arayla üst üste
+    biner; yokuşta bu, yüzeyler arasında 20 cm'ye varan basamak demek (araç çarpar).
+    Burada her kavşak tek bir yükseklikte düz tutulur, çevresindeki blend_m metrede DEM'e
+    yumuşakça geçilir. Tüm yollar aynı fonksiyonu örneklediği için uçları yine buluşur."""
+    groups: dict[str, list] = {}
+    for road in root.iter("road"):
+        j = road.get("junction", "-1")
+        if j != "-1":
+            groups.setdefault(j, []).extend((x, y) for _, x, y in _ref_line(road, 1.0))
+    js = []
+    for pts in groups.values():
+        a = np.array(pts)
+        c = a.mean(axis=0)
+        r = float(np.hypot(*(a - c).T).max()) + 2.0
+        h = float(np.mean(elev.at(a[:, 0], a[:, 1])))
+        js.append((c[0], c[1], r, h))
+    if not js:
+        return elev.at
+    J = np.array(js)
+
+    def height(x, y):
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        base = elev.at(x, y)
+        d = np.hypot(x[..., None] - J[:, 0], y[..., None] - J[:, 1]) - J[:, 2]
+        t = np.clip(1.0 - d / blend_m, 0.0, 1.0)
+        w = t * t * (3 - 2 * t)                       # smoothstep: içeride 1, dışarıda 0
+        ws = w.sum(axis=-1)
+        hj = np.where(ws > 0, (w * J[:, 3]).sum(axis=-1) / np.maximum(ws, 1e-9), 0.0)
+        a = np.minimum(ws, 1.0)
+        return base * (1 - a) + hj * a
+
+    return height
+
+
 def add_elevation(xodr: str, elev: Elevation, seg_m: float = 10.0) -> str:
     """Her yola DEM'den yükseklik profili yazar (kübik Hermite parçaları)."""
     root = ET.fromstring(xodr)
     max_grade = 0.0
+    height = _junction_flattened(root, elev)
     for road in root.iter("road"):
         L = float(road.get("length"))
         pts = _ref_line(road)
         S = np.array([p[0] for p in pts])
-        Z = elev.at(np.array([p[1] for p in pts]), np.array([p[2] for p in pts]))
+        Z = height(np.array([p[1] for p in pts]), np.array([p[2] for p in pts]))
         n = max(1, int(math.ceil(L / seg_m)))
         knots = np.linspace(0, L, n + 1)
         zk = np.interp(knots, S, Z)

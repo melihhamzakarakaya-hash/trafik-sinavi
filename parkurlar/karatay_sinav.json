@@ -1,5 +1,8 @@
 {
   "ad": "Konya Karatay sınav alanı (Kumköprü turu)",
+  "baslik": "Karatay",
+  "ilce": "Mengene / Kumköprü · Fetih Cd. çevresi",
+  "aciklama": "Kumköprü turu · 2,1 km · 11 dönüş",
   "osm": "../data/haritalar/karatay_sinav.osm",
   "hiz_limiti": 50,
   "noktalar": [
