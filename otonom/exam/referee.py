@@ -27,6 +27,20 @@ RULES = {
     "duz_cizgi":    (3, False, "Düz şerit çizgisini geçti"),
     "sinyal_serit": (2, False, "Sinyal vermeden şerit değiştirdi"),
     "sure":         (15, False, "Süre aşıldı"),
+    # hazırlık ve kalkış
+    "kemer":        (10, False, "Emniyet kemeri takmadan hareket etti"),
+    "ayna":         (3, False, "Ayna ayarı yapmadan kalktı"),
+    "sinyal_kalkis": (5, False, "Sinyal vermeden kalkış yaptı"),
+    "el_freni":     (3, False, "El freni çekiliyken gaz verdi"),
+    "far":          (5, False, "Karanlıkta far yakmadan sürdü"),
+    # yokuşta kalkış
+    "rampa_durmadi": (10, False, "Yokuşta duruş-kalkış yapmadı"),
+    "rampa_geri":   (10, False, "Yokuşta geri kaçırdı"),
+    # paralel park
+    "park_hatali":  (10, False, "Park yerine düzgün yerleşemedi"),
+    "park_manevra": (5, False, "Parkta fazla manevra yaptı"),
+    "park_bordur":  (5, False, "Park ederken bordüre çıktı"),
+    "park_sure":    (15, False, "Park süresi aşıldı"),
 }
 PASS_SCORE = 70
 
@@ -75,6 +89,7 @@ class Referee:
         self._junction_entry_yaw = 0.0
         self._blink_hist: list[tuple[float, int]] = []
         self._time_flagged = False
+        self.relaxed = False                    # park alanında şerit/yol kuralları gevşer
 
         self.lights = list(world.get_actors().filter("traffic.traffic_light"))
         self._stop_lines = self._build_stop_lines()
@@ -159,6 +174,8 @@ class Referee:
         # sensör olayları
         events, self._events = self._events, []
         for code, detail in events:
+            if self.relaxed and code in ("serit_degisti", "duz_cizgi"):
+                continue
             if code == "serit_degisti":
                 wp = self.map.get_waypoint(loc)
                 if not (wp and wp.is_junction) and blink == 0 and not self._signalled(-1) \
@@ -167,15 +184,23 @@ class Referee:
             elif code == "duz_cizgi":
                 wp = self.map.get_waypoint(loc)
                 if not (wp and wp.is_junction):       # kavşak içinde çizgi kuralı yok
-                    self._flag(code, cooldown=3.0)
+                    c = wp.transform.location
+                    r = wp.transform.get_right_vector()
+                    lat = (loc.x - c.x) * r.x + (loc.y - c.y) * r.y
+                    near_j = any(w.is_junction for w in wp.next(8.0) + wp.previous(8.0))
+                    # Sayılan: kavşaktan uzakta, sola (orta çizgiden karşı şeride) taşmak.
+                    # Sağ kenar çizgisine teğet geçmek ve üretilmiş kavşak ağızları sayılmaz.
+                    if not near_j and lat < -0.5:
+                        self._flag(code, f"sola {abs(lat):.1f} m taştı", cooldown=3.0)
             else:
                 self._flag(code, detail, cooldown=2.0)
 
         self._check_speed(speed)
         self._check_red_light(tf, speed)
         self._check_stop_sign(loc, speed)
-        self._check_road(tf, speed)
-        self._check_turn_signal(tf)
+        if not self.relaxed:
+            self._check_road(tf, speed)
+            self._check_turn_signal(tf)
 
         if self.time_limit and self.t > self.time_limit and not self._time_flagged:
             self._time_flagged = True

@@ -31,6 +31,7 @@ class SimConfig:
     seed: int | None = None
     npc_vehicles: int = 0            # trafiğe eklenecek NPC araç sayısı
     npc_walkers: int = 0             # kaldırımda yürüyen yaya sayısı
+    pedestrians: bool = True         # OpenDRIVE haritasında yaya navigasyonu üretilsin mi
     # RGB'ye ek olarak aynı konuma takılacak kameralar, örn. ["instance_segmentation"]
     extra_cameras: list[str] = field(default_factory=list)
 
@@ -60,7 +61,7 @@ class CarlaSession:
         if cfg.xodr:
             from otonom.osm import load_xodr_world
             print(f"[sim] {cfg.xodr} yükleniyor...")
-            self.world = load_xodr_world(self.client, cfg.xodr)
+            self.world = load_xodr_world(self.client, cfg.xodr, pedestrians=cfg.pedestrians)
         elif cfg.town and not self.world.get_map().name.endswith(cfg.town):
             print(f"[sim] {cfg.town} yükleniyor...")
             self.world = self.client.load_world(cfg.town)
@@ -73,10 +74,7 @@ class CarlaSession:
         s.fixed_delta_seconds = 1.0 / cfg.fps
         self.world.apply_settings(s)
 
-        self.tm = self.client.get_trafficmanager(cfg.tm_port)
-        self.tm.set_synchronous_mode(True)
-        if cfg.seed is not None:
-            self.tm.set_random_device_seed(cfg.seed)
+        self.tm = None                    # trafik yöneticisi yalnızca NPC eklenince açılır (her karede bekletir)
 
         self.vehicle = self._spawn_ego()
         self.camera = self._attach_camera("rgb")
@@ -122,6 +120,7 @@ class CarlaSession:
         bp.set_attribute("image_size_x", str(self.cfg.cam_width))
         bp.set_attribute("image_size_y", str(self.cfg.cam_height))
         bp.set_attribute("fov", str(self.cfg.cam_fov))
+        _tune_rgb(bp)
         # Ön cama yakın, sürücü göz hizası. Tüm kameralar aynı konumda -> pikseller örtüşür
         tf = carla.Transform(carla.Location(x=1.5, z=1.5), carla.Rotation(pitch=-5))
         cam = self.world.spawn_actor(bp, tf, attach_to=self.vehicle)
@@ -132,12 +131,55 @@ class CarlaSession:
         self._queues[kind] = q
         return cam
 
-    def _spawn_npcs(self, n: int) -> None:
+    def attach_camera(self, name: str, kind: str, tf: carla.Transform, width: int, height: int,
+                      fov: float) -> carla.Sensor:
+        """Ek kamera (ör. geri görüş); tick() her karede görüntüsünü self.images[name]'e koyar."""
+        bp = self.world.get_blueprint_library().find(f"sensor.camera.{kind}")
+        _tune_rgb(bp)
+        bp.set_attribute("image_size_x", str(width))
+        bp.set_attribute("image_size_y", str(height))
+        bp.set_attribute("fov", str(fov))
+        cam = self.world.spawn_actor(bp, tf, attach_to=self.vehicle)
+        q: queue.Queue = queue.Queue()
+        cam.listen(q.put)
+        self.actors.append(cam)
+        self.cameras[name] = cam
+        self._queues[name] = q
+        return cam
+
+    def detach_camera(self, name: str) -> None:
+        cam = self.cameras.pop(name, None)
+        self._queues.pop(name, None)
+        self.images.pop(name, None)
+        if cam is not None:
+            try:
+                cam.stop()
+                cam.destroy()
+            except RuntimeError:
+                pass
+            if cam in self.actors:
+                self.actors.remove(cam)
+
+    def _ensure_tm(self):
+        if self.tm is None:
+            self.tm = self.client.get_trafficmanager(self.cfg.tm_port)
+            self.tm.set_synchronous_mode(True)
+            if self.cfg.seed is not None:
+                self.tm.set_random_device_seed(self.cfg.seed)
+        return self.tm
+
+    def _spawn_npcs(self, n: int, near=None, radius: float = 350.0) -> None:
+        """n NPC araç; near (Location listesi) verilirse yalnızca onlara yakın noktalardan."""
+        self._ensure_tm()
         bps = [b for b in self.world.get_blueprint_library().filter("vehicle.*")
                if int(b.get_attribute("number_of_wheels")) == 4]
         bikes = [b for b in self.world.get_blueprint_library().filter("vehicle.*")
                  if int(b.get_attribute("number_of_wheels")) == 2]
         points = self.spawn_points()
+        if near:
+            P = np.array([(p.x, p.y) for p in near[::5]])
+            points = [sp for sp in points
+                      if np.min(np.hypot(P[:, 0] - sp.location.x, P[:, 1] - sp.location.y)) < radius]
         random.shuffle(points)
         ego_loc = self.vehicle.get_location()
         count = 0
@@ -194,13 +236,20 @@ class CarlaSession:
 
         Ek kameraların ham görüntüleri `self.images[ad]` içinde bulunur.
         """
+        import time as _t
+        t0 = _t.perf_counter()
         frame = self.world.tick()
-        for name, q in self._queues.items():
+        self.t_tick = _t.perf_counter() - t0
+        for name, q in list(self._queues.items()):
             while True:
-                img = q.get(timeout=timeout)
-                if img.frame == frame:
+                try:
+                    img = q.get(timeout=timeout if name == "rgb" else 2.0)
+                except queue.Empty:            # yeni takılan kamera bu karede görüntü vermemiş olabilir
+                    break
+                if img.frame >= frame:
                     self.images[name] = img
                     break
+        self.t_wait = _t.perf_counter() - t0 - self.t_tick
         return frame, to_bgra(self.images["rgb"])[:, :, :3].copy()
 
     def speed(self) -> float:
@@ -234,9 +283,21 @@ class CarlaSession:
         if self._orig_settings is not None:
             self.world.apply_settings(self._orig_settings)
         try:
-            self.tm.set_synchronous_mode(False)
+            if self.tm is not None:
+                self.tm.set_synchronous_mode(False)
         except Exception:
             pass
+
+
+def _tune_rgb(bp) -> None:
+    """RGB kamerada hareket bulanıklığı ve mercek parlaması kapalı, gama doğal."""
+    if not bp.id.endswith(".rgb"):
+        return
+    for k, v in (("motion_blur_intensity", "0.0"), ("lens_flare_intensity", "0.0"),
+                 ("chromatic_aberration_intensity", "0.0"), ("gamma", "2.2"),
+                 ("bloom_intensity", "0.35")):
+        if bp.has_attribute(k):
+            bp.set_attribute(k, v)
 
 
 def to_bgra(img: carla.Image) -> np.ndarray:

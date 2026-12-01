@@ -89,7 +89,7 @@ class RoadOverlay:
                         for a, b in zip(poly[::2], poly[1::2]):     # kesik çizgi
                             cv2.line(layer, tuple(a), tuple(b), color, thick, cv2.LINE_AA)
                 start = i
-        return cv2.addWeighted(layer, 0.85, img, 0.15, 0)
+        return layer
 
     def draw_route(self, img: np.ndarray, cam_tf: carla.Transform,
                    route_pts: list[carla.Location], start_idx: int, ahead: int = 60) -> np.ndarray:
@@ -106,3 +106,41 @@ class RoadOverlay:
         layer = img.copy()
         cv2.polylines(layer, [poly], False, (40, 150, 255), 10, cv2.LINE_AA)
         return cv2.addWeighted(layer, 0.45, img, 0.55, 0)
+
+    def draw_ground_poly(self, img: np.ndarray, cam_tf: carla.Transform, pts: list[carla.Location],
+                         color, thickness: int = 3, closed: bool = True, fill_alpha: float = 0.0,
+                         lift: float = 0.04) -> np.ndarray:
+        """Yerdeki çokgeni (park yeri, durma çizgisi) görüntüye çizer; kameranın arkası kırpılır."""
+        dense = []
+        seq = pts + ([pts[0]] if closed else [])
+        for a, b in zip(seq, seq[1:]):
+            n = max(2, int(a.distance(b) / 0.5))
+            for i in range(n):
+                t = i / n
+                dense.append((a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t + lift))
+        if not closed:
+            dense.append((seq[-1].x, seq[-1].y, seq[-1].z + lift))
+        P = np.array(dense)
+        uv, depth = self._project(cam_tf, P)
+        ok = depth > 0.8
+        if ok.sum() < 2:
+            return img
+        layer = img.copy()
+        runs, cur = [], []
+        for p, o in zip(uv, ok):
+            if o:
+                cur.append(p)
+            elif cur:
+                runs.append(cur)
+                cur = []
+        if cur:
+            runs.append(cur)
+        if fill_alpha > 0 and ok.all():
+            fl = img.copy()
+            cv2.fillPoly(fl, [uv.astype(np.int32)], color, cv2.LINE_AA)
+            img = cv2.addWeighted(fl, fill_alpha, img, 1 - fill_alpha, 0)
+            layer = img.copy()
+        for r in runs:
+            if len(r) >= 2:
+                cv2.polylines(layer, [np.array(r, np.int32)], False, color, thickness, cv2.LINE_AA)
+        return cv2.addWeighted(layer, 0.9, img, 0.1, 0)

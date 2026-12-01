@@ -165,8 +165,12 @@ def fix_xodr(xodr: str, proj: str) -> str:
     return ET.tostring(root, encoding="unicode")
 
 
-def load_xodr_world(client: carla.Client, xodr_path: str | Path) -> carla.World:
-    """OpenDRIVE dosyasını simülatörde açar (yollar için otomatik 3B zemin üretilir)."""
+def load_xodr_world(client: carla.Client, xodr_path: str | Path,
+                    pedestrians: bool = True) -> carla.World:
+    """OpenDRIVE dosyasını simülatörde açar (yollar için otomatik 3B zemin üretilir).
+
+    pedestrians=False: yaya navigasyonu üretilmez. Sunucu bunun için RecastBuilder
+    başlatıyor; o süreç dakikalarca tam bir işlemci çekirdeğini meşgul ediyor."""
     text = Path(xodr_path).read_text(encoding="utf-8")
     params = carla.OpendriveGenerationParameters(
         vertex_distance=2.0,
@@ -175,7 +179,7 @@ def load_xodr_world(client: carla.Client, xodr_path: str | Path) -> carla.World:
         additional_width=0.6,       # şerit dışına biraz pay
         smooth_junctions=True,
         enable_mesh_visibility=True,
-        enable_pedestrian_navigation=True,
+        enable_pedestrian_navigation=pedestrians,
     )
     return client.generate_opendrive_world(text, params)
 

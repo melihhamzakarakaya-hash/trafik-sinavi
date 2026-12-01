@@ -52,8 +52,8 @@ def collect_town(town: str, args, out: Path, stats: Counter) -> bool:
                     extra_cameras=["instance_segmentation"])
     with CarlaSession(cfg) as sim:
         sim.vehicle.set_autopilot(True, cfg.tm_port)
-        sim.tm.ignore_lights_percentage(sim.vehicle, 0)
-        sim.tm.vehicle_percentage_speed_difference(sim.vehicle, -10)   # biraz hızlı git
+        sim._ensure_tm().ignore_lights_percentage(sim.vehicle, 0)
+        sim._ensure_tm().vehicle_percentage_speed_difference(sim.vehicle, -10)   # biraz hızlı git
         labeler = AutoLabeler(sim.world, sim.vehicle, sim.cameras["instance_segmentation"],
                               cfg.cam_width, cfg.cam_height, cfg.cam_fov)
         town_short = town.replace("_Opt", "")

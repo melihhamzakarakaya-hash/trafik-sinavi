@@ -36,13 +36,38 @@ python apps/07_trafik_sinavi.py --surucu otonom --zorluk 4
 | Süre aşımı | −15 |
 | Yoldan çıkma · dur levhasında tam durmama · güzergâhtan sapma | −10 |
 | Hız sınırı (+5 km/h tolerans, her 3 sn) · sinyalsiz dönüş | −5 |
-| Düz şerit çizgisini geçme | −3 |
+| Düz şerit çizgisini geçme (kavşaktan uzakta, karşı şeride taşma) | −3 |
 | Sinyalsiz şerit değiştirme | −2 |
+| Kemersiz hareket · yokuşta durmama · yokuşta geri kaçırma · park yerine yerleşememe | −10 |
+| Sinyalsiz kalkış · karanlıkta farsız sürüş · parkta fazla manevra · park ederken bordüre çıkma | −5 |
+| Ayna ayarsız kalkış · el freni çekiliyken gaz | −3 |
+| Park süresi (3 dk) aşımı | −15 |
+| Park 3 denemede olmazsa · park ederken araca çarpma | sınav biter |
+
+**Türkiye sınavı gibi aşamalar** (`otonom/exam/stages.py`):
+
+1. **Hazırlık:** kemeri tak (K), aynaları ayarla (Y), motoru çalıştır (E), gece kısa farları yak (H),
+   sol sinyal ver (Z), el frenini indir (Boşluk), kalk. Ekranda işaretlenen bir liste var.
+2. **Trafik:** sınav güzergâhı, talimatlar ve hakem.
+3. **Yokuşta kalkış:** güzergâhın en dik yokuşu yere sarı çizgilerle işaretlenir. Orada dur, el frenini çek,
+   sonra geri kaçırmadan kalk (0,4 m'den fazla geri kaçmak ceza).
+4. **Paralel park:** güzergâhın sonunda iki park etmiş aracın arasında 8 m'lik boşluk. Park edip el frenini
+   çekince değerlendirilir: araç çizgilerin içinde ve 10°'den az açıyla olmalı. 3 hak var.
+
+Tek bir aşamayı çalışmak için: `--asama park` ya da `--asama rampa` (araç aşamanın 60 m öncesinden başlar).
+Kapatmak için `--parksiz` / `--rampasiz`.
+
+**Park sistemleri** (`otonom/exam/parking.py`): ön ve arka tamponda 4'er bölgeli park sensörü (yaklaştıkça
+hızlanan bip, 0,3 m altında sürekli ton) ve geri viteste geri görüş kamerası. Kameradaki yardımcı çizgiler
+direksiyonla kıvrılır, 1 m ve 2 m mesafe çizgileri var (V ile gizlenir). Otonom sürücü paralel parkı da
+kendisi yapar: aracın aks aralığını ve azami direksiyon açısını fizik verisinden okur, ilk yayda dönüş
+yarıçapını ölçer, ikinci yayda direksiyonu kalan yanal mesafeye göre sürekli ayarlar.
 
 Sınav sonunda `data/karneler/` altına karne (PNG + JSON) kaydedilir: harita üstünde güzergâh, gidilen yol ve ihlal yerleri.
 
-**Tuşlar:** W/↑ gaz · S/↓ fren · A/D direksiyon · Space el freni · Z/C sol/sağ sinyal · X sinyal kapat ·
-R geri vites · M mini harita · L şerit çizgileri · N rota çizgisi · ESC bitir
+**Tuşlar:** W/↑ gaz · S/↓ fren · A/D direksiyon · Boşluk el freni (çek/indir) · R geri vites (dururken) ·
+K kemer · Y ayna · E motor · H far · Z/C sol/sağ sinyal (dönüş bitince kendiliğinden kapanır) · X sinyal kapat ·
+M mini harita · L şerit çizgileri · N rota çizgisi · V geri görüş · ESC bitir
 
 **Yokuşlar ve binalar** (`otonom/terrain.py`): `osm_indir.py` yolların yanında SRTM 30 m yükseklik
 ızgarasını (`_yukseklik.npz`) ve OSM bina izlerini (`_binalar.json`) de indirir. Yükseklik her yolun
@@ -50,10 +75,33 @@ OpenDRIVE profiline işlenir, yani yokuşlar gerçek. Binalar kat sayısına gö
 yükseklikte, motorun küpleriyle örülmüş kutular olarak konur; çarpınca hakem ceza yazar. Mini harita da
 binaları gösterir. İstemezsen `--yokussuz` / `--binasiz`.
 
-**Otomatik evler:** OSM'de mahallelerin çoğu işaretlenmemiş (Karatay'da 1,5 km²'de yalnızca 129 bina var),
-bu yüzden sokaklar boş kalıyordu. `terrain.fill_houses` güzergâhın 300 m çevresindeki yolların iki yakasına,
-kaldırım payı bırakarak 15 m aralıkla 1–5 katlı ev kutuları dizer. Kavşak ağızlarına, yola ve gerçek OSM
-binalarına taşan ev konmaz; yerleşim her çalıştırmada aynıdır. Kapatmak için `--evsiz`.
+**Gerçek görünüm** (`otonom/dress.py`, `otonom/exam/render.py`): OSM'de mahallelerin çoğu işaretlenmemiş
+(Karatay'da 1,5 km²'de yalnızca 129 bina var). Güzergâhın çevresindeki yolların iki yakasına CARLA'nın kendi
+ev ve apartman modelleri, ön cepheleri yola bakacak şekilde dizilir (Konya mahallesi gibi çoğu 4–6 katlı
+apartman). OSM'deki gerçek bina izleri, ölçüsüne en uygun modelle doldurulur. Kaldırım hizasına ağaç,
+bahçelere çalı konur. Yolların dışına arazinin eğimini izleyen zemin karoları döşenir.
+
+CARLA, OSM yollarını düz bej, zemini beyaz çizer. Görüntü güzelleştirici, derinlik ve anlamsal kamerayla
+her pikselin dünyadaki yerini bulur ve dünyaya bağlı dokular basar: yola asfalt, yol kenarına bordür ve
+kilit taşı kaldırım, kalan zemine kuru çimen ve toprak. Motorun ışığı ve gölgeleri korunur. Yarım
+çözünürlükte hesaplanır (kare başına ~33 ms). Zayıf makinede hepsini kapatmak için `--sade`,
+yalnızca otomatik binaları kapatmak için `--evsiz`.
+
+**Hız ve görüntü kalitesi:** Tek komutla başlatmak için `./scripts/sinav.sh` (CARLA kapalıysa Epic kalitede
+açar). Bu laptopta (RTX 4060) Epic kalitede kare başına ~35 ms, yani gündüz ~28 fps, gece-yağmur-trafikte
+~21 fps (simülasyon 20 fps'te koşar). Bunu sağlayanlar:
+
+- Sonraki kare sunucuda çizilirken önceki kare işlenir (iş hattı, 1 karelik gecikme).
+- Derinlik/etiket kameraları yarım çözünürlükte; geri görüş kameraları yalnızca geri viteste çalışır.
+- Güzelleştirici yalnızca yüzey piksellerinde hesap yapar (~20 ms).
+- Otonom sürücü ve park sensörü dünyadaki binlerce statik nesneyi taramaz, yalnızca araç ve yayaları.
+- Trafik yöneticisi yalnızca NPC araç varsa açılır; gerçek haritada trafik güzergâh çevresinde (en çok 20 araç).
+- Yaya olmayan zorlukta OpenDRIVE yüklerken yaya navigasyonu üretilmez. Sunucunun bunun için başlattığı
+  `RecastBuilder` dakikalarca bir çekirdeği tam meşgul ediyordu, sunucu kapansa da kalıp portu tutabiliyor.
+- RGB kamerada hareket bulanıklığı ve mercek efektleri kapalı; gündüz güneşi alçak (uzun gölgeler);
+  görüntüye hafif kontrast eğrisi; ufkun altındaki boşluk uzak bozkır ve pusla dolar; gece çizgiler kısılır.
+
+Nerede zaman harcandığını görmek için `PROFIL=1` ile çalıştır: her 100 karede bölüm bölüm süreleri yazar.
 
 **Konya Karatay sınav alanı:** `parkurlar/karatay_sinav.json`, Kumköprü caddeleri arasında 2,1 km'lik bir tur
 (11 dönüş, 10 kavşak geçişi, 50 km/h). Resmî sınav güzergâhı değil; alanın gerçek haritası üzerinde seçilmiş
@@ -64,8 +112,8 @@ bir deneme turu. Harita kaynak dosyaları depoda, `.xodr` ilk çalıştırmada �
 
 ![Karatay parkuru](docs/harita.png)
 
-**Gerçek haritaların sınırları:** Ağaç, kaldırım taşı, levha modeli yok; binalar ve otomatik evler düz kutu (çatı ve pencere yok).
-Yollar arasındaki boş zemin düz kalır, eğim yalnızca yollarda. CARLA bu yollara
+**Gerçek haritaların sınırları:** Levha modeli yok. Cami gibi hazır modeli olmayan büyük OSM yapıları kutu
+olarak kalır. Zemin karoları 16 m'lik düz parçalar, dik yerlerde kenarları belli olur. CARLA bu yollara
 şerit çizgisi koymadığı için çizgiler ve rota kamera görüntüsünün üstüne çiziliyor (`otonom/exam/overlay.py`).
 Trafik ışıkları OSM'deki bilgiye göre konur; eksikse `--tum-kavsak-isik` ile her kavşağa konabilir.
 
