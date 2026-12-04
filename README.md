@@ -3,6 +3,48 @@
 > Bu klasör `~/Belgeler/goruntu` projesinin kopyası üzerine kuruldu (orijinal dokunulmadan duruyor).
 > Yeni olan: **ehliyet sınavı simülatörü** ve **gerçek dünya haritası (OpenStreetMap) içe aktarma**.
 
+## İndir ve kur
+
+**Gerekenler:** Linux (Ubuntu 22.04+ / Fedora), NVIDIA ekran kartı (en az 6 GB önerilir),
+~20 GB boş disk, Python 3.10–3.12.
+
+**1. Projeyi indir** (ikisinden biri):
+
+```bash
+git clone https://github.com/melihhamzakarakaya-hash/trafik-sinavi
+cd trafik-sinavi
+```
+
+ya da git kullanmadan: [ZIP olarak indir](https://github.com/melihhamzakarakaya-hash/trafik-sinavi/archive/refs/heads/main.zip),
+klasöre çıkar ve terminalde o klasöre gir.
+
+**2. CARLA 0.9.16 simülatörünü indir** (yaklaşık 8 GB):
+[github.com/carla-simulator/carla/releases/tag/0.9.16](https://github.com/carla-simulator/carla/releases/tag/0.9.16)
+sayfasından Linux paketini (`CARLA_0.9.16.tar.gz`) indir ve ev klasörüne çıkar:
+
+```bash
+mkdir -p ~/CARLA_0.9.16
+tar -xzf ~/İndirilenler/CARLA_0.9.16.tar.gz -C ~/CARLA_0.9.16   # Downloads ise ~/Downloads
+```
+
+Başka bir yere çıkardıysan yolunu belirt: `export CARLA_ROOT=/senin/yolun/CARLA_0.9.16`
+
+**3. Python ortamını kur:**
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+**4. Başlat:**
+
+```bash
+./scripts/sinav.sh
+```
+
+CARLA kapalıysa kendisi açar (ilk açılış 1-2 dakika), sonra alan/sürücü/zorluk seçim ekranı gelir.
+Gerçek harita dosyaları (`.xodr`) ilk çalıştırmada `data/haritalar/` içindeki OSM verisinden otomatik üretilir.
+
 ## Trafik sınavı (yeni)
 
 ```bash

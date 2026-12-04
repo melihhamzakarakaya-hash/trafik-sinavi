@@ -184,12 +184,14 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-bet
 <section class="band" id="calistir" style="background:var(--road)"><div class="wrap split">
   <div>
     <h2>Çalıştır</h2>
-    <p>CARLA 0.9.16 ve Python 3.12 gerekir. Önce sunucuyu aç, sonra sınavı başlat.</p>
+    <p>Linux, NVIDIA ekran kartı, <a href="https://github.com/carla-simulator/carla/releases/tag/0.9.16">CARLA 0.9.16</a> (~/CARLA_0.9.16 içine çıkar) ve Python 3.12 gerekir.</p>
+    <p><a class="btn" href="https://github.com/melihhamzakarakaya-hash/trafik-sinavi/archive/refs/heads/main.zip">ZIP olarak indir</a></p>
     <div class="code"><pre>git clone https://github.com/melihhamzakarakaya-hash/trafik-sinavi
 cd trafik-sinavi
-python -m venv .venv &amp;&amp; . .venv/bin/activate
-pip install -r requirements.txt
-./scripts/carla_baslat.sh Low</pre><button type="button">Kopyala</button></div>
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+./scripts/sinav.sh</pre><button type="button">Kopyala</button></div>
+    <p>sinav.sh CARLA'yı kendisi açar ve seçim ekranını getirir. Elle de çalıştırabilirsin:</p>
     <div class="code"><pre>python apps/07_trafik_sinavi.py --parkur parkurlar/karatay_sinav.json</pre><button type="button">Kopyala</button></div>
     <div class="code"><pre>python apps/07_trafik_sinavi.py --parkur parkurlar/karatay_sinav.json \
   --surucu otonom --zorluk 3</pre><button type="button">Kopyala</button></div>
